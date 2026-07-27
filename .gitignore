@@ -37,3 +37,7 @@ data/*
 # approach.
 !data/user_watch_completion_sample_1100.csv
 _archive/
+
+# Demo deliverables (doc + slides) generated for presentations -- not source,
+# regenerate from README/recommender.py + git history whenever needed.
+demo_materials/
