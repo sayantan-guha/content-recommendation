@@ -16,6 +16,7 @@ import matplotlib.pyplot as plt
 import streamlit as st
 
 from common import api_get, inject_css, render_rail
+from combo_picker import combo_picker
 
 st.set_page_config(page_title="Hoichoi Recommender — Sample UI", layout="wide")
 
@@ -89,34 +90,29 @@ def main():
             """,
             unsafe_allow_html=True,
         )
-    # st.selectbox instead of a free-text combobox: typing filters/searches
-    # its options live, it has a built-in clear ("x") button, and any pick
-    # reruns the app immediately -- no separate blur/Enter step needed,
-    # unlike a text_input (which Streamlit only ever commits on blur/Enter).
-    # Trade-off: it can only pick users already in the list below (now every
-    # user with any watch data, not just eval_users -- see backend /users),
-    # not a genuinely new/arbitrary user_id.
-    # index=None is what makes the widget clearable at all (a plain int
-    # index never has a "cleared" state to return to) -- pre-seeding
-    # session_state before creating the widget is what still gives it a
-    # real default selection on first load instead of starting blank.
+    # Single combo control (ui/combo_picker) instead of a plain st.selectbox:
+    # a selectbox alone can only pick from known users. This is a real custom
+    # Streamlit component (its own HTML/JS, not a browser <datalist>) so both
+    # browsing the known list and free-typing a brand-new ID live in one
+    # field -- see ui/combo_picker/frontend/index.html for why a plain
+    # datalist combobox was tried earlier in this project and didn't hold up
+    # (Chrome hides the popup once the typed value matches an option exactly,
+    # and a text_input alone only ever commits on blur/Enter).
     if "uid_picker" not in st.session_state:
         st.session_state["uid_picker"] = eval_users[0]
 
     with picker_col:
         st.markdown('<div class="viewer-picker">', unsafe_allow_html=True)
-        uid = st.selectbox(
-            "Pick a viewer",
+        uid = combo_picker(
             eval_users,
-            index=None,
-            placeholder="Pick a viewer...",
-            label_visibility="collapsed",
+            value=st.session_state["uid_picker"],
+            placeholder="Pick or type a viewer ID...",
             key="uid_picker",
-        ) or ""
+        ).strip()
         st.markdown("</div>", unsafe_allow_html=True)
 
     if not uid:
-        st.info("Pick a viewer above to see their recommendations.")
+        st.info("Pick or type a viewer ID above to see their recommendations.")
         st.stop()
 
     st.markdown('<hr style="border-color:#e8e8e8; margin: 0.6rem 0 1.4rem;">', unsafe_allow_html=True)

@@ -1,0 +1,255 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  #wrap { position: relative; }
+  #input-row {
+    display: flex;
+    align-items: center;
+    border: 1px solid #d8d0d3;
+    border-radius: 8px;
+    background: #fff;
+    padding: 0 0.4rem 0 0.8rem;
+    height: 2.5rem;
+  }
+  #input-row.focused { border-color: #b5001f; box-shadow: 0 0 0 1px #b5001f; }
+  #text {
+    border: none;
+    outline: none;
+    flex: 1;
+    font-size: 0.92rem;
+    color: #24151a;
+    background: transparent;
+    min-width: 0;
+  }
+  #text::placeholder { color: #9c8d94; }
+  #clear-btn {
+    border: none;
+    background: transparent;
+    color: #9c8d94;
+    cursor: pointer;
+    font-size: 1rem;
+    padding: 0.2rem 0.4rem;
+    line-height: 1;
+    display: none;
+  }
+  #clear-btn.show { display: inline-block; }
+  #clear-btn:hover { color: #24151a; }
+  #dropdown {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    max-height: 260px;
+    overflow-y: auto;
+    background: #fff;
+    border: 1px solid #d8d0d3;
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(36,21,26,0.12);
+    z-index: 999;
+    display: none;
+  }
+  #dropdown.show { display: block; }
+  .opt {
+    padding: 0.5rem 0.8rem;
+    font-size: 0.88rem;
+    color: #24151a;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .opt:hover, .opt.active { background: #f4ece9; }
+  .opt-empty {
+    padding: 0.5rem 0.8rem;
+    font-size: 0.82rem;
+    color: #9c8d94;
+    font-style: italic;
+  }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="input-row">
+    <input id="text" type="text" autocomplete="off" placeholder="Pick or type a viewer ID..." />
+    <button id="clear-btn" title="Clear">&times;</button>
+  </div>
+  <div id="dropdown"></div>
+</div>
+<script>
+  // Minimal hand-rolled implementation of the Streamlit static-component
+  // postMessage protocol (no build step / bundled component library needed
+  // -- just the documented message shapes). Two custom controls (a plain
+  // st.selectbox and a separate st.text_input) were tried first and each
+  // had a real, structural limitation:
+  //  - selectbox can only pick from known options, no arbitrary new ID
+  //  - text_input only commits on blur/Enter, so a datalist-style pick
+  //    never fires an instant update the way selecting a real option does
+  // This component owns its own DOM, so it can make "click a known option"
+  // instant AND "type a brand-new ID" work, in one control, without either
+  // browser datalist quirks (Chrome hides the popup once the typed value
+  // exactly equals an option) or Streamlit's commit-on-blur limitation.
+  const textEl = document.getElementById("text");
+  const rowEl = document.getElementById("input-row");
+  const clearEl = document.getElementById("clear-btn");
+  const dropdownEl = document.getElementById("dropdown");
+
+  let options = [];
+  let placeholder = "Pick or type a viewer ID...";
+  let lastSentValue = null;   // last value WE told Streamlit about
+  let activeIndex = -1;
+  let debounceTimer = null;
+  const DEBOUNCE_MS = 400;
+  const MAX_SUGGESTIONS = 12;
+
+  function setFrameHeight() {
+    // dropdownEl is position:absolute, so it never contributes to wrap's own
+    // scrollHeight (absolutely-positioned boxes are out of normal flow) --
+    // without measuring it explicitly here, the iframe Streamlit allocates
+    // stays input-row-sized and visually clips the open dropdown at the
+    // iframe boundary, even though it's still "rendered."
+    const rowH = rowEl.offsetHeight;
+    const ddH = dropdownEl.classList.contains("show") ? dropdownEl.scrollHeight + 6 : 0;
+    sendToStreamlit({ type: "streamlit:setFrameHeight", height: rowH + ddH + 4 });
+  }
+
+  function sendToStreamlit(payload) {
+    window.parent.postMessage(Object.assign({ isStreamlitMessage: true }, payload), "*");
+  }
+
+  function setValue(v, immediate) {
+    clearEl.classList.toggle("show", !!v);
+    if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; }
+    const commit = () => {
+      if (v === lastSentValue) return;
+      lastSentValue = v;
+      sendToStreamlit({ type: "streamlit:setComponentValue", value: v });
+    };
+    if (immediate) commit();
+    else debounceTimer = setTimeout(commit, DEBOUNCE_MS);
+  }
+
+  function renderDropdown() {
+    const q = textEl.value.trim().toLowerCase();
+    let matches;
+    if (!q) {
+      matches = options.slice(0, MAX_SUGGESTIONS);
+    } else {
+      matches = options.filter(o => o.toLowerCase().includes(q)).slice(0, MAX_SUGGESTIONS);
+    }
+    activeIndex = -1;
+    if (matches.length === 0) {
+      dropdownEl.innerHTML = q
+        ? `<div class="opt-empty">No matching viewer -- press Enter to use "${escapeHtml(textEl.value.trim())}" as a new ID</div>`
+        : `<div class="opt-empty">Type to search, or pick a viewer</div>`;
+    } else {
+      dropdownEl.innerHTML = matches.map((o, i) =>
+        `<div class="opt" data-idx="${i}" data-val="${escapeHtml(o)}">${escapeHtml(o)}</div>`
+      ).join("");
+    }
+    dropdownEl.querySelectorAll(".opt").forEach(el => {
+      el.addEventListener("mousedown", (e) => {
+        // mousedown (not click) so it fires before the input's blur handler
+        e.preventDefault();
+        const v = el.getAttribute("data-val");
+        textEl.value = v;
+        setValue(v, true);
+        hideDropdown();
+      });
+    });
+  }
+
+  function escapeHtml(s) {
+    const d = document.createElement("div");
+    d.innerText = s;
+    return d.innerHTML;
+  }
+
+  function showDropdown() {
+    renderDropdown();
+    dropdownEl.classList.add("show");
+    setFrameHeight();
+  }
+  function hideDropdown() {
+    dropdownEl.classList.remove("show");
+    setFrameHeight();
+  }
+
+  textEl.addEventListener("focus", () => { rowEl.classList.add("focused"); showDropdown(); });
+  textEl.addEventListener("blur", () => {
+    rowEl.classList.remove("focused");
+    // commit whatever's typed right away on blur, same as a normal text field
+    setValue(textEl.value.trim(), true);
+    setTimeout(hideDropdown, 120); // delay so mousedown-on-option still lands first
+  });
+  textEl.addEventListener("input", () => {
+    clearEl.classList.toggle("show", !!textEl.value);
+    showDropdown();
+    setValue(textEl.value.trim(), false); // debounced -- free typing doesn't rerun per keystroke
+  });
+  textEl.addEventListener("keydown", (e) => {
+    const opts = Array.from(dropdownEl.querySelectorAll(".opt"));
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (opts.length) { activeIndex = (activeIndex + 1) % opts.length; highlight(opts); }
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (opts.length) { activeIndex = (activeIndex - 1 + opts.length) % opts.length; highlight(opts); }
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (activeIndex >= 0 && opts[activeIndex]) {
+        const v = opts[activeIndex].getAttribute("data-val");
+        textEl.value = v;
+        setValue(v, true);
+      } else {
+        setValue(textEl.value.trim(), true); // commit typed (possibly new) ID immediately
+      }
+      hideDropdown();
+      textEl.blur();
+    } else if (e.key === "Escape") {
+      hideDropdown();
+      textEl.blur();
+    }
+  });
+  function highlight(opts) {
+    opts.forEach((el, i) => el.classList.toggle("active", i === activeIndex));
+    if (opts[activeIndex]) opts[activeIndex].scrollIntoView({ block: "nearest" });
+  }
+
+  clearEl.addEventListener("mousedown", (e) => {
+    e.preventDefault();
+    textEl.value = "";
+    setValue("", true);
+    clearEl.classList.remove("show");
+    textEl.focus();
+    showDropdown();
+  });
+
+  window.addEventListener("message", (event) => {
+    const data = event.data;
+    if (!data || data.type !== "streamlit:render") return;
+    const args = data.args || {};
+    options = args.options || [];
+    placeholder = args.placeholder || placeholder;
+    textEl.placeholder = placeholder;
+    // Only overwrite what the user is looking at if the value changed from
+    // OUTSIDE this component (e.g. Python-side reset) -- never clobber
+    // mid-typing just because Streamlit re-rendered us with the same value
+    // we ourselves just sent it.
+    const incoming = args.value || "";
+    if (incoming !== lastSentValue) {
+      textEl.value = incoming;
+      lastSentValue = incoming;
+      clearEl.classList.toggle("show", !!incoming);
+    }
+    setFrameHeight();
+  });
+
+  sendToStreamlit({ type: "streamlit:componentReady", apiVersion: 1 });
+  setFrameHeight();
+</script>
+</body>
+</html>
