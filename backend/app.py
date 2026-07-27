@@ -84,13 +84,17 @@ def recommendations(uid: str, top_n: int = 10, held_out_idx: int = None):
     sim = _state["audience"]["sim"]
     model = _state["model"]
     audience = _state["audience"]
-    _, full_ranked, meta = rec.recommend_for_user(uid, held_out_idx, model, audience, top_n=top_n)
+    top, full_ranked, meta = rec.recommend_for_user(uid, held_out_idx, model, audience, top_n=top_n)
 
-    # full_ranked is sorted purely by similarity/CF score, before the
-    # type/era quota reordering and cold-start backfill get applied (those
-    # optimize for slate composition, not strict relevance order) -- sliced
-    # directly so what's returned is genuinely sorted by similarity.
-    top = full_ranked[:top_n]
+    # `top` is recommend_for_user's quota-balanced slate (type/era quota +
+    # cold-start backfill applied) -- NOT full_ranked[:top_n], which is pure
+    # CF/content similarity order with no relationship to the user's own
+    # movie/series or era mix. A strict similarity cut was tried here and
+    # reverted: for a user with an even movie/series watch history, it could
+    # still serve an 8:2 skew whenever CF's raw ranking happened to surface
+    # more of one type, with no connection to what the user actually watches.
+    # full_ranked is kept around for the held_out rank check and "why" below,
+    # which reason about full CF order/candidacy, not the trimmed slate.
 
     watched_idx = watch[watch.user_id == uid].item_idx.tolist()
     overall_pop = audience["overall_pop"]
