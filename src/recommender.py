@@ -126,6 +126,25 @@ def load_content_model():
         "maturity": multihot(series_content["_maturity"], maturity_vocab),
     }
     weights = {"genre": 3.0, "storyline": 3.0, "tone": 2.0, "era": 1.0, "maturity": 1.0}
+
+    # Synopsis embedding (paraphrase-multilingual-MiniLM-L12-v2, 384-dim --
+    # multilingual since synopses are mostly Bengali) -- pre-generated
+    # offline by src/gen_synopsis_embeddings.py and cached here so serving
+    # never needs torch/sentence-transformers, only numpy/pandas. Validated
+    # via src/experiments/synopsis_embedding_experiment.py +
+    # synopsis_weight_sweep.py: on the content-based-tier (1-4 watched
+    # titles) LOO eval, this block improves Hit@10 +1.3pp and Hit@20 +2.0pp
+    # over the discrete-tag-only baseline, averaged over 5 seeds. Only
+    # affects the content-based and cold-start scoring tiers -- CF-tier
+    # users (>=5 watched) never look at this vector.
+    synopsis_cache = pd.read_csv(f"{DATA}/synopsis_embeddings_content_ids.csv")
+    synopsis_emb_all = np.load(f"{DATA}/synopsis_embeddings.npy")
+    synopsis_id_to_row = {cid: i for i, cid in enumerate(synopsis_cache["content_id"])}
+    blocks["synopsis"] = np.stack(
+        [synopsis_emb_all[synopsis_id_to_row[cid]] for cid in series_content["content_id"]]
+    )
+    weights["synopsis"] = 6.0
+
     X = np.concatenate([l2_normalize_rows(blocks[b]) * weights[b] for b in blocks], axis=1)
 
     km = KMeans(n_clusters=K_CONTENT, random_state=42, n_init=10).fit(X)

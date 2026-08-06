@@ -6,3 +6,9 @@ uvicorn[standard]
 streamlit
 requests
 matplotlib
+
+# sentence-transformers is NOT needed to run the app or serve recommendations --
+# only to regenerate data/synopsis_embeddings.npy via src/gen_synopsis_embeddings.py
+# when the catalog's synopsis text changes. Install separately if you need to
+# re-run that script: pip install sentence-transformers
+

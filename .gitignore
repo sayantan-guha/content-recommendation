@@ -36,4 +36,12 @@ data/*
 # README's Status section for why that replaced the earlier partial-coverage
 # approach.
 !data/user_watch_completion_sample_1100.csv
+# Synopsis embeddings (paraphrase-multilingual-MiniLM-L12-v2, 384-dim per
+# title) -- pre-generated offline by src/gen_synopsis_embeddings.py from
+# content_features_full_tagged.csv's synopsis_text, and read directly by
+# recommender.py's load_content_model() at serving time. Committed (not
+# regenerated per-deploy) so serving never needs torch/sentence-transformers
+# as a runtime dependency -- only numpy/pandas.
+!data/synopsis_embeddings.npy
+!data/synopsis_embeddings_content_ids.csv
 _archive/
