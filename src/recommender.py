@@ -81,7 +81,26 @@ def l2_normalize_rows(mat):
 
 
 def load_content_model():
-    content = pd.read_csv(f"{DATA}/content_features_full_tagged.csv")
+    # data/content.parquet consolidates what used to be 4 separate files --
+    # content_features_full_tagged.csv, structured_linkage_full.csv (merged
+    # in as an "episode_content_ids" list column on each series' own row --
+    # NOT a flat per-row join, since structured_linkage_full.csv is
+    # episode-level while this catalog is movie/series-level, a different
+    # population of content_ids -- see src/migrate_to_parquet.py for why a
+    # direct join is wrong), and synopsis_embeddings.npy + its content_id
+    # mapping (merged in as a native array column). Built once; re-run
+    # migrate_to_parquet.py if the underlying source data changes.
+    content = pd.read_parquet(f"{DATA}/content.parquet")
+    # Full (pre-Hindi-filter) episode->series_id linkage, needed for watch
+    # history content_ids that may fall outside the filtered catalog below --
+    # exploded back out of the per-series episode list into the same
+    # episode_id -> series_id dict structured_linkage_full.csv used to
+    # provide via a separate read.
+    episode_to_show_cid_full = {
+        episode_cid: series_cid
+        for series_cid, episode_cids in zip(content.content_id, content.episode_content_ids)
+        for episode_cid in episode_cids
+    }
     # Filter out Hindi content. The catalog's audio_languages column is
     # unreliable for this (303/775 rows are null, and of the rows that do
     # have a value only 15 are ever tagged ["HI"] -- all 15 already a subset
@@ -129,20 +148,16 @@ def load_content_model():
 
     # Synopsis embedding (paraphrase-multilingual-MiniLM-L12-v2, 384-dim --
     # multilingual since synopses are mostly Bengali) -- pre-generated
-    # offline by src/gen_synopsis_embeddings.py and cached here so serving
-    # never needs torch/sentence-transformers, only numpy/pandas. Validated
-    # via src/experiments/synopsis_embedding_experiment.py +
-    # synopsis_weight_sweep.py: on the content-based-tier (1-4 watched
-    # titles) LOO eval, this block improves Hit@10 +1.3pp and Hit@20 +2.0pp
-    # over the discrete-tag-only baseline, averaged over 5 seeds. Only
-    # affects the content-based and cold-start scoring tiers -- CF-tier
-    # users (>=5 watched) never look at this vector.
-    synopsis_cache = pd.read_csv(f"{DATA}/synopsis_embeddings_content_ids.csv")
-    synopsis_emb_all = np.load(f"{DATA}/synopsis_embeddings.npy")
-    synopsis_id_to_row = {cid: i for i, cid in enumerate(synopsis_cache["content_id"])}
-    blocks["synopsis"] = np.stack(
-        [synopsis_emb_all[synopsis_id_to_row[cid]] for cid in series_content["content_id"]]
-    )
+    # offline by src/gen_synopsis_embeddings.py and stored as a native array
+    # column on data/content.parquet, so serving never needs torch/
+    # sentence-transformers, only numpy/pandas. Validated via
+    # src/experiments/synopsis_embedding_experiment.py + synopsis_weight_sweep.py:
+    # on the content-based-tier (1-4 watched titles) LOO eval, this block
+    # improves Hit@10 +1.3pp and Hit@20 +2.0pp over the discrete-tag-only
+    # baseline, averaged over 5 seeds. Only affects the content-based and
+    # cold-start scoring tiers -- CF-tier users (>=5 watched) never look at
+    # this vector.
+    blocks["synopsis"] = np.stack(series_content["synopsis_embedding"].values)
     weights["synopsis"] = 6.0
 
     X = np.concatenate([l2_normalize_rows(blocks[b]) * weights[b] for b in blocks], axis=1)
@@ -159,15 +174,13 @@ def load_content_model():
     director_sets = [set(x) for x in series_content["_director"]]
     actor_sets = [set(x) for x in series_content["_actor"]]
 
-    struct = pd.read_csv(f"{DATA}/structured_linkage_full.csv").dropna(subset=["series_id"])
-    episode_to_show_cid = dict(zip(struct.content_id, struct.series_id))
     movie_cids = set(content[content.content_type == "movie"].content_id)
     series_cids = set(content[content.content_type == "series"].content_id)
 
     def cid_to_item_id(cid):
         if cid in movie_cids:
             return f"movie::{cid}"
-        show_cid = episode_to_show_cid.get(cid)
+        show_cid = episode_to_show_cid_full.get(cid)
         if show_cid in series_cids:
             return f"series::{show_cid}"
         return None
@@ -193,7 +206,7 @@ def load_audience_model(model):
     # so completion-rate filtering applies consistently to every user instead
     # of only the subset the two samples happened to overlap on. The 5,000-
     # user sample is stashed for now -- see README's Status section.
-    watch_ep = pd.read_csv(f"{DATA}/user_watch_completion_sample_1100.csv")
+    watch_ep = pd.read_parquet(f"{DATA}/watch_history.parquet")
     watch_ep["item_id"] = watch_ep.content_id.apply(model["cid_to_item_id"])
     watch_ep = watch_ep.dropna(subset=["item_id"])
     watch_ep["completion_pct"] = (watch_ep.seconds_watched / watch_ep.content_run_length_secs).clip(upper=2.0)

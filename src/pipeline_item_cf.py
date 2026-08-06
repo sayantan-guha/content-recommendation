@@ -53,7 +53,10 @@ def parse_list(s):
         return []
 
 
-content = pd.read_csv(f"{DATA}/content_features_full_tagged.csv")
+# data/content.parquet consolidates content_features_full_tagged.csv +
+# structured_linkage_full.csv (as an episode_content_ids list column on
+# each series row) + synopsis_embeddings.npy -- see src/migrate_to_parquet.py.
+content = pd.read_parquet(f"{DATA}/content.parquet")
 content["item_id"] = content.apply(
     lambda r: f"movie::{r.content_id}" if r.content_type == "movie" else f"series::{r.content_id}",
     axis=1,
@@ -64,8 +67,11 @@ print(f"full-catalog items: {n_items} "
       f"({(content.content_type == 'movie').sum()} movies + "
       f"{(content.content_type != 'movie').sum()} series)")
 
-struct = pd.read_csv(f"{DATA}/structured_linkage_full.csv").dropna(subset=["series_id"])
-episode_to_show_cid = dict(zip(struct.content_id, struct.series_id))
+episode_to_show_cid = {
+    episode_cid: series_cid
+    for series_cid, episode_cids in zip(content.content_id, content.episode_content_ids)
+    for episode_cid in episode_cids
+}
 movie_cids = set(content[content.content_type == "movie"].content_id)
 series_cids = set(content[content.content_type == "series"].content_id)
 

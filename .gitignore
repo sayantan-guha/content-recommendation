@@ -6,42 +6,26 @@ __pycache__/
 
 # Raw / derived data (user PII: watch history, interactions, subscriptions) --
 # excluded from version control by choice, same policy as the parent Hoichoi repo.
-# Exceptions below are the minimal set src/pipeline_series_structured.py actually
-# reads/writes -- everything else in data/ (experiment sweeps, old versions, other
-# user-watch samples) stays excluded. Append more exceptions here as the pipeline's
-# data needs grow.
+#
+# data/ is tracked as ONLY the 2 files below -- everything else recommender.py
+# (and every other script, historical or otherwise) might want is either
+# derivable from these two, regenerable via src/migrate_to_parquet.py /
+# src/gen_synopsis_embeddings.py, or was a superseded intermediate artifact
+# from earlier scale-ups (500-title sample, 2,218/5,000-user watch samples,
+# separate linkage/rollup files) kept on contributors' local disks but no
+# longer committed. See src/migrate_to_parquet.py's docstring for the mapping
+# from old files to these two.
 data/*
-!data/content_features_500_tagged.csv
-!data/structured_linkage_350ep.csv
-!data/series_display_names.csv
-!data/user_title_watch_sample_2218.csv
-!data/content_features_series_rollup_structured.csv
-# Full-catalog scale-up (775 titles: 472 movies + 303 series, vs. the 500-title
-# sample above) -- read/written by src/pipeline_full_catalog.py.
-!data/content_features_full_tagged.csv
-!data/structured_linkage_full.csv
-!data/content_features_full_catalog_rollup.csv
-# Larger/fresher watch sample (4,800 of a 5,000-user pull -- the last ~200
-# users are pending a PostHog outage) -- gives the full 775-title catalog
-# real evaluation coverage, unlike the 2,218-user sample above where most
-# titles are unseen. STASHED as of the completion-rate switch below: kept in
-# the repo for a possible future re-expansion, but recommender.py no longer
-# reads it -- src/pipeline_full_catalog.py (a reference/history script, not
-# a production code path) still does.
-!data/user_title_watch_sample_5000.csv
-# Completion-rate data (content_run_length_secs + created_at), pulled from
-# PostHog's cms_v_watch_history_with_content. This is now recommender.py's
-# SOLE watch source (not the 5,000-user sample above) so the >=60%-completion
-# filter applies consistently to every user, not a partial overlay -- see
-# README's Status section for why that replaced the earlier partial-coverage
-# approach.
-!data/user_watch_completion_sample_1100.csv
-# Synopsis embeddings (paraphrase-multilingual-MiniLM-L12-v2, 384-dim per
-# title) -- pre-generated offline by src/gen_synopsis_embeddings.py from
-# content_features_full_tagged.csv's synopsis_text, and read directly by
-# recommender.py's load_content_model() at serving time. Committed (not
-# regenerated per-deploy) so serving never needs torch/sentence-transformers
-# as a runtime dependency -- only numpy/pandas.
-!data/synopsis_embeddings.npy
-!data/synopsis_embeddings_content_ids.csv
+
+# Consolidated production data (see src/migrate_to_parquet.py): what used to
+# be content_features_full_tagged.csv + structured_linkage_full.csv +
+# synopsis_embeddings.npy + synopsis_embeddings_content_ids.csv (4 files) is
+# now content.parquet (one row per title, with episode->series linkage as
+# an episode_content_ids list column and the synopsis embedding as a native
+# array column). Similarly user_watch_completion_sample_1100.csv is now
+# watch_history.parquet (same columns, faster/typed format). Together these
+# 2 files are recommender.py's ENTIRE data dependency, and the only 2 files
+# tracked under data/.
+!data/content.parquet
+!data/watch_history.parquet
 _archive/
