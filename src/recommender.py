@@ -146,19 +146,24 @@ def load_content_model():
     }
     weights = {"genre": 3.0, "storyline": 3.0, "tone": 2.0, "era": 1.0, "maturity": 1.0}
 
-    # Synopsis embedding (paraphrase-multilingual-MiniLM-L12-v2, 384-dim --
+    # Synopsis embedding (intfloat/multilingual-e5-large, 1024-dim --
     # multilingual since synopses are mostly Bengali) -- pre-generated
     # offline by src/gen_synopsis_embeddings.py and stored as a native array
     # column on data/content.parquet, so serving never needs torch/
-    # sentence-transformers, only numpy/pandas. Validated via
-    # src/experiments/synopsis_embedding_experiment.py + synopsis_weight_sweep.py:
-    # on the content-based-tier (1-4 watched titles) LOO eval, this block
-    # improves Hit@10 +1.3pp and Hit@20 +2.0pp over the discrete-tag-only
-    # baseline, averaged over 5 seeds. Only affects the content-based and
-    # cold-start scoring tiers -- CF-tier users (>=5 watched) never look at
-    # this vector.
+    # sentence-transformers, only numpy/pandas.
+    #
+    # This model was chosen over 3 other candidates (the original
+    # paraphrase-multilingual-MiniLM-L12-v2, multilingual-e5-base, and a
+    # Bengali-specific fine-tune) after a head-to-head comparison + per-model
+    # weight sweep -- see docs/APPROACH.md for the methodology and results.
+    # e5-large won on every metric at weight=20: Hit@10 +2.3pp, Hit@20
+    # +3.6pp, NDCG@10 0.091, NDCG@20 0.109, MRR 0.066 over the
+    # discrete-tag-only baseline (content-based-tier LOO eval, 5 seeds).
+    #
+    # Only affects the content-based and cold-start scoring tiers -- CF-tier
+    # users (>=5 watched) never look at this vector.
     blocks["synopsis"] = np.stack(series_content["synopsis_embedding"].values)
-    weights["synopsis"] = 6.0
+    weights["synopsis"] = 20.0
 
     X = np.concatenate([l2_normalize_rows(blocks[b]) * weights[b] for b in blocks], axis=1)
 

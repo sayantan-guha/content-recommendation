@@ -7,16 +7,20 @@ the rest of the catalog, so there's no separate embeddings file to keep in
 sync. Production (recommender.py) never needs torch/sentence-transformers
 at serving time, only to regenerate this column offline.
 
-Model: paraphrase-multilingual-MiniLM-L12-v2 (384-dim) -- chosen over an
-English-only model since these synopses are mostly Bengali. (A 4-model
-comparison including multilingual-e5-large is documented on the
-synopsis-embedding-e5-large branch/PR, not yet merged -- see
-docs/SYNOPSIS_EMBEDDING_MODEL_COMPARISON.md there for why.)
+Model: intfloat/multilingual-e5-large (1024-dim) -- picked after comparing
+4 candidate models head-to-head (paraphrase-multilingual-MiniLM-L12-v2,
+multilingual-e5-base, multilingual-e5-large, and a Bengali-specific
+fine-tune). e5-large won on every metric at weight=20: Hit@10 +2.3pp,
+Hit@20 +3.6pp, NDCG@10 0.091, NDCG@20 0.109, MRR 0.066 over the
+discrete-tag-only baseline (content-based-tier LOO eval, 5 seeds), vs the
+original MiniLM choice's own best of Hit@10 +1.3pp / Hit@20 +2.0pp at
+weight=6. See docs/SYNOPSIS_EMBEDDING_MODEL_COMPARISON.md for the full
+methodology and results table.
 
-See src/experiments/synopsis_embedding_experiment.py for the experiment that
-validated adding this block at all: it improved the content-based-tier
-(1-4 watched titles) LOO eval by Hit@10 +1.3pp, Hit@20 +2.0pp at weight=6.0
-vs the discrete-tag-only baseline, averaged over 5 seeds.
+IMPORTANT: e5 models require a "passage: " prefix on every input text (part
+of their training scheme -- see the model card) -- this is NOT optional,
+omitting it measurably hurts embedding quality. If you swap models again,
+check whether the replacement has a similar convention before dropping this.
 
 Requires: pip install sentence-transformers (NOT a production dependency --
 only needed to run this script)
@@ -30,10 +34,11 @@ DATA = "data"
 
 content = pd.read_parquet(f"{DATA}/content.parquet")
 synopsis = content["synopsis_text"].fillna("").astype(str).tolist()
-print(f"encoding {len(synopsis)} synopses...")
+texts = [f"passage: {s}" for s in synopsis]
+print(f"encoding {len(texts)} synopses...")
 
-model = SentenceTransformer("paraphrase-multilingual-MiniLM-L12-v2")
-embeddings = model.encode(synopsis, show_progress_bar=True, batch_size=32)
+model = SentenceTransformer("intfloat/multilingual-e5-large")
+embeddings = model.encode(texts, show_progress_bar=True, batch_size=16)
 
 content["synopsis_embedding"] = list(embeddings)
 content.to_parquet(f"{DATA}/content.parquet", index=False)
