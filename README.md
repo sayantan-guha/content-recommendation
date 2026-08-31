@@ -1,5 +1,12 @@
 # content_recommendation
 
+> 📍 **New here / picking this up?** Start with **[HANDOFF.md](HANDOFF.md)** —
+> a fast-start reference with the repo layout, run commands, model summary,
+> validated baseline numbers, and everything already tried and rejected (with
+> numbers), written so anyone — including a new Claude session — can continue
+> this with no prior context. There's also an interactive version:
+> [Recommendation Engine Handoff (artifact)](https://claude.ai/code/artifact/8d1e8bf2-48ae-4312-a20c-e2003fae23fe).
+
 A content recommendation prototype for Hoichoi. Users are recommended
 titles primarily via item-item collaborative filtering ("users who watched
 X also watched Y"), with content-similarity (genre/tag/synopsis-embedding
@@ -16,6 +23,7 @@ numbers) so they aren't re-tried without new evidence.
 ```
 content_recommendation/
 ├── README.md
+├── HANDOFF.md               ⭐ start here — fast-start reference for continuing this
 ├── docs/
 │   └── APPROACH.md          the technical reference — read this first
 ├── src/
